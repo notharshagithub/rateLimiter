@@ -1,4 +1,4 @@
-package ratelimiter;
+package ratelimiter.demo;
 
 import ratelimiter.core.RateLimitConfig;
 import ratelimiter.core.RateLimiter;
