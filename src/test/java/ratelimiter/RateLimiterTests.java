@@ -1,6 +1,7 @@
 package ratelimiter;
 
 import ratelimiter.algorithms.FixedWindowRateLimiter;
+import ratelimiter.algorithms.SlidingWindowCounterRateLimiter;
 import ratelimiter.algorithms.SlidingWindowRateLimiter;
 import ratelimiter.algorithms.TokenBucketRateLimiter;
 import ratelimiter.core.RateLimitConfig;
@@ -89,6 +90,29 @@ final class RateLimiterTests {
 
         test("concurrent callers never exceed the token bucket capacity",
              () -> hammer(new TokenBucketRateLimiter(config(100, 60_000), new ManualClock())));
+        test("sliding window counter weighs the previous window", () -> {
+            ManualClock clock = new ManualClock();   // starts on a window boundary
+            RateLimiter limiter = new SlidingWindowCounterRateLimiter(config(10, 1_000), clock);
+            for (int i = 0; i < 10; i++) check(limiter.isAllowed("k"), "fill " + i);
+            clock.advance(1_000);
+            check(!limiter.isAllowed("k"), "no burst at the boundary");
+            clock.advance(500);                      // half of the previous window remains
+            equal(5L, limiter.remainingQuota("k"));
+        });
+
+        test("sliding window counter retry-after is sufficient", () -> {
+            ManualClock clock = new ManualClock();
+            RateLimiter limiter = new SlidingWindowCounterRateLimiter(config(7, 1_000), clock);
+            for (int step = 0; step < 500; step++) {
+                var result = limiter.tryAcquire("k");
+                if (!result.isAllowed()) {
+                    clock.advance(result.getRetryAfterMillis());
+                    check(limiter.isAllowed("k"), "denied again at step " + step);
+                }
+                clock.advance(step % 37);
+            }
+        });
+
         test("concurrent callers never exceed the fixed window limit",
              () -> hammer(new FixedWindowRateLimiter(config(100, 60_000))));
         test("concurrent callers never exceed the sliding window limit",
