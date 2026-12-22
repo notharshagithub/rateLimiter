@@ -1,157 +1,84 @@
-# Pluggable Rate Limiting System
+# Rate Limiter
 
-A backend rate limiting module that controls access to paid external resources. Rate limiting is applied **only at the point of external call** — not on every incoming API request.
+![CI](https://github.com/notharshagithub/rateLimiter/actions/workflows/ci.yml/badge.svg)
 
----
+A thread-safe rate limiting library in plain Java (no dependencies) with five
+interchangeable algorithms and a small HTTP server that returns `429` with
+`Retry-After`. It was designed around one requirement: **only calls to a paid
+external resource consume quota**, not every incoming request.
 
-
-
-## Overview
-
-```
-Client API Request
-      │
-      ▼
-DataEnrichmentService   ← business logic runs first
-      │
-      │  only if external call is needed
-      ▼
-ExternalResourceGateway ← single choke-point
-      │
-      ▼
-RateLimiterRegistry     ← looks up policy by name
-      │
-      ▼
-RateLimiter             ← algorithm decides allow/deny
-      │
-      ▼
-ExternalClient          ← paid external API
-```
-
----
-
-## Class Diagram
+## Request path
 
 ```mermaid
-classDiagram
-
-  %% ── Core interface ─────────────────────────────────────────────
-  class RateLimiter {
-    <<interface>>
-    + isAllowed(key: String) boolean
-    + remainingQuota(key: String) long
-    + algorithmName() String
-  }
-
-  %% ── Algorithm implementations ──────────────────────────────────
-  class FixedWindowRateLimiter {
-    - config: RateLimitConfig
-    - windows: ConcurrentHashMap
-    + isAllowed(key: String) boolean
-    + remainingQuota(key: String) long
-    + algorithmName() String
-  }
-
-  class SlidingWindowRateLimiter {
-    - config: RateLimitConfig
-    - windows: ConcurrentHashMap
-    + isAllowed(key: String) boolean
-    + remainingQuota(key: String) long
-    + algorithmName() String
-  }
-
-  %% ── Value objects ───────────────────────────────────────────────
-  class RateLimitConfig {
-    - maxRequests: long
-    - windowDuration: Duration
-    + of(max: long, duration: Duration) RateLimitConfig$
-    + getMaxRequests() long
-    + getWindowMillis() long
-    + getWindowDuration() Duration
-  }
-
-  class RateLimitResult {
-    - allowed: boolean
-    - remainingQuota: long
-    - retryAfterMillis: long
-    - reason: String
-    + allowed(remaining: long) RateLimitResult$
-    + denied(retryAfter: long) RateLimitResult$
-    + isAllowed() boolean
-    + getRemainingQuota() long
-    + getRetryAfterMillis() long
-    + getReason() String
-  }
-
-  %% ── Factory ─────────────────────────────────────────────────────
-  class RateLimiterFactory {
-    <<static>>
-    + create(algo: Algorithm, config: RateLimitConfig) RateLimiter$
-  }
-
-  class Algorithm {
-    <<enumeration>>
-    FIXED_WINDOW
-    SLIDING_WINDOW
-    TOKEN_BUCKET
-    LEAKY_BUCKET
-    SLIDING_LOG
-  }
-
-  %% ── Registry ────────────────────────────────────────────────────
-  class RateLimiterRegistry {
-    - limiters: ConcurrentHashMap~String, RateLimiter~
-    + register(policyName: String, limiter: RateLimiter) void
-    + check(policyName: String, subKey: String) RateLimitResult
-    + isRegistered(policyName: String) boolean
-  }
-
-  %% ── Gateway ─────────────────────────────────────────────────────
-  class ExternalResourceGateway {
-    - registry: RateLimiterRegistry
-    - externalClient: ExternalClient
-    + call(policy: String, tenantId: String, request: String) String
-  }
-
-  class ExternalClient {
-    <<interface>>
-    + execute(request: String) String
-  }
-
-  class RateLimitExceededException {
-    + RateLimitExceededException(message: String)
-  }
-
-  %% ── Service ─────────────────────────────────────────────────────
-  class DataEnrichmentService {
-    - gateway: ExternalResourceGateway
-    - localCache: Map
-    + enrich(tenantId: String, inputData: String) String
-    - requiresExternalCall(data: String) boolean
-    - applyLocalTransform(data: String) String
-    - handleRateLimitDenial(tenantId: String, e: Exception) String
-  }
-
-  %% ── Relationships ───────────────────────────────────────────────
-  RateLimiter <|.. FixedWindowRateLimiter        : implements
-  RateLimiter <|.. SlidingWindowRateLimiter      : implements
-
-  FixedWindowRateLimiter   --> RateLimitConfig   : uses
-  SlidingWindowRateLimiter --> RateLimitConfig   : uses
-
-  RateLimiterFactory ..> RateLimiter             : creates
-  RateLimiterFactory ..> RateLimitConfig         : uses
-  RateLimiterFactory --> Algorithm               : uses
-
-  RateLimiterRegistry --> RateLimiter            : stores
-  RateLimiterRegistry ..> RateLimitResult        : returns
-
-  ExternalResourceGateway --> RateLimiterRegistry : uses
-  ExternalResourceGateway --> ExternalClient      : calls
-  ExternalResourceGateway ..> RateLimitExceededException : throws
-
-  DataEnrichmentService --> ExternalResourceGateway : uses
+flowchart LR
+    C[Client request] --> S[DataEnrichmentService]
+    S -->|cache hit or local work| R[Response, no quota used]
+    S -->|external call needed| G[ExternalResourceGateway]
+    G --> P[RateLimiterRegistry: policy + tenant]
+    P --> L{RateLimiter.tryAcquire}
+    L -->|allowed| X[External API]
+    L -->|denied| D[Degraded response]
 ```
 
-> **Render this diagram** in any Mermaid-compatible viewer: GitHub, GitLab, VS Code (Markdown Preview Mermaid Support), or [mermaid.live](https://mermaid.live).
+## Algorithms
+
+| Algorithm | Memory per key | Behaviour | Trade-off |
+|---|---|---|---|
+| Fixed window | O(1) | Counter reset every window | Up to 2x the limit around a boundary |
+| Sliding window log | O(limit) | Exact over any rolling window | Memory grows with the limit |
+| Sliding window counter | O(1) | Weighs the previous window | Approximate; assumes even spread |
+| Token bucket | O(1) | Bursts up to capacity, steady refill | Burst can reach the external API |
+| Leaky bucket (GCRA) | O(1) | Same admission pattern as a token bucket, stored as one timestamp | Meters requests; does not queue them |
+
+## Design decisions
+
+- **One atomic decision.** `tryAcquire` checks, consumes and reports inside
+  `ConcurrentHashMap.compute`, so there is no gap between check and update and no
+  global lock.
+- **Injected clock.** Time-based tests are exact and never sleep. The default
+  clock is monotonic, so changing the system time does not reset limits.
+- **Bounded memory.** `evictIdle()` removes keys whose state equals a fresh one.
+  The caller decides how often to run it.
+- **Strategy and factory.** Switching algorithms is a one-line configuration change.
+
+See the [class diagram](docs/class-diagram.md).
+
+## Run it
+
+Requires JDK 17 or newer.
+
+```bash
+./build.sh test      # compile with -Werror and run the tests
+./build.sh demo      # walk through the gateway flow
+./build.sh serve     # HTTP server on :8080, token bucket, 5 requests per 60 s
+./build.sh bench     # compare algorithm throughput
+```
+
+```bash
+./build.sh serve 8080 SLIDING_WINDOW 3 10      # port, algorithm, limit, window seconds
+curl -i -H 'X-Api-Key: demo' http://localhost:8080/api
+```
+
+## Benchmark
+
+4,000,000 `tryAcquire` calls from 8 threads over 1,000 keys, limit 100 per second,
+on an Intel i7-10610U with JDK 21:
+
+| Algorithm | Million decisions per second |
+|---|---|
+| Leaky bucket | 14.6 |
+| Token bucket | 13.2 |
+| Fixed window | 12.9 |
+| Sliding window log | 11.2 |
+| Sliding window counter | 10.5 |
+
+This is a single in-process run with a warm-up pass, not a JMH benchmark, and most
+calls are denials at this limit. Treat it as a relative comparison.
+
+## Limitations
+
+- State lives in one JVM. Limits are not shared between instances; that needs a
+  shared store (for example Redis with an atomic script).
+- State is lost on restart.
+- The HTTP server is an example, without TLS or authentication of the API key.
 
