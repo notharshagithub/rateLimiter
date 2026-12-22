@@ -4,6 +4,7 @@ import ratelimiter.core.RateLimitConfig;
 import ratelimiter.core.RateLimiter;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -30,18 +31,25 @@ import java.util.Deque;
 public class SlidingWindowRateLimiter implements RateLimiter {
 
     private final RateLimitConfig config;
+    private final LongSupplier clock;
 
     private final ConcurrentHashMap<String, TimestampWindow> windows = new ConcurrentHashMap<>();
 
     public SlidingWindowRateLimiter(RateLimitConfig config) {
+        this(config, MonotonicClock.millis());
+    }
+
+    /** @param clock millisecond time source; tests pass a manual clock */
+    public SlidingWindowRateLimiter(RateLimitConfig config, LongSupplier clock) {
         this.config = config;
+        this.clock = clock;
     }
 
     @Override
     public boolean isAllowed(String key) {
         TimestampWindow window = windows.computeIfAbsent(key, k -> new TimestampWindow());
         synchronized (window) {
-            long now = System.currentTimeMillis();
+            long now = clock.getAsLong();
             window.evictOldEntries(now, config.getWindowMillis());
             if (window.timestamps.size() < config.getMaxRequests()) {
                 window.timestamps.addLast(now);
@@ -56,7 +64,7 @@ public class SlidingWindowRateLimiter implements RateLimiter {
         TimestampWindow window = windows.get(key);
         if (window == null) return config.getMaxRequests();
         synchronized (window) {
-            long now = System.currentTimeMillis();
+            long now = clock.getAsLong();
             window.evictOldEntries(now, config.getWindowMillis());
             return Math.max(0, config.getMaxRequests() - window.timestamps.size());
         }

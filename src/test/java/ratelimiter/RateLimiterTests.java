@@ -1,4 +1,4 @@
-package ratelimiter.tests;
+package ratelimiter;
 
 import ratelimiter.algorithms.FixedWindowRateLimiter;
 import ratelimiter.algorithms.SlidingWindowRateLimiter;
@@ -6,103 +6,79 @@ import ratelimiter.core.RateLimitConfig;
 import ratelimiter.core.RateLimiter;
 
 import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Test skeleton — uses JUnit 5 style.
- * Add `junit-jupiter` to your build tool to run these.
- *
- * Key testing strategy: inject a controllable clock instead of
- * System.currentTimeMillis() for deterministic time-based tests.
- * (Production code should accept a Clock/Supplier<Long> — omitted here
- *  for design clarity, but noted as a required refactor for full testability.)
- */
-public class RateLimiterTests {
+import static ratelimiter.TestRunner.check;
+import static ratelimiter.TestRunner.equal;
+import static ratelimiter.TestRunner.test;
 
-    // ── Fixed Window Tests ───────────────────────────────────────────────────
+final class RateLimiterTests {
 
-    // @Test
-    void fixedWindow_allowsUpToLimit() {
-        RateLimiter limiter = new FixedWindowRateLimiter(
-            RateLimitConfig.of(5, Duration.ofMinutes(1)));
+    static void run() {
+        test("fixed window allows up to the limit", () -> {
+            RateLimiter limiter = new FixedWindowRateLimiter(config(5, 60_000), new ManualClock());
+            for (int i = 0; i < 5; i++) check(limiter.isAllowed("T1"), "request " + i);
+            check(!limiter.isAllowed("T1"), "6th request must be denied");
+        });
 
-        for (int i = 0; i < 5; i++) {
-            assert limiter.isAllowed("T1") : "Request " + i + " should be allowed";
+        test("keys are independent", () -> {
+            RateLimiter limiter = new FixedWindowRateLimiter(config(1, 60_000), new ManualClock());
+            check(limiter.isAllowed("T1"), "T1");
+            check(!limiter.isAllowed("T1"), "T1 exhausted");
+            check(limiter.isAllowed("T2"), "T2 unaffected");
+        });
+
+        test("fixed window resets exactly at the boundary", () -> {
+            ManualClock clock = new ManualClock();
+            RateLimiter limiter = new FixedWindowRateLimiter(config(1, 100), clock);
+            check(limiter.isAllowed("T1"), "first");
+            clock.advance(99);
+            check(!limiter.isAllowed("T1"), "still inside window");
+            clock.advance(1);
+            check(limiter.isAllowed("T1"), "new window");
+        });
+
+        test("sliding window frees quota one request at a time", () -> {
+            ManualClock clock = new ManualClock();
+            RateLimiter limiter = new SlidingWindowRateLimiter(config(2, 200), clock);
+            check(limiter.isAllowed("T1"), "t=0");
+            clock.advance(100);
+            check(limiter.isAllowed("T1"), "t=100");
+            clock.advance(99);
+            check(!limiter.isAllowed("T1"), "t=199 full");
+            clock.advance(1);
+            check(limiter.isAllowed("T1"), "t=200 first entry expired");
+            check(!limiter.isAllowed("T1"), "second entry still counted");
+        });
+
+        test("remaining quota is reported", () -> {
+            RateLimiter limiter = new SlidingWindowRateLimiter(config(5, 60_000), new ManualClock());
+            equal(5L, limiter.remainingQuota("T1"));
+            limiter.isAllowed("T1");
+            equal(4L, limiter.remainingQuota("T1"));
+        });
+
+        test("concurrent callers never exceed the fixed window limit",
+             () -> hammer(new FixedWindowRateLimiter(config(100, 60_000))));
+        test("concurrent callers never exceed the sliding window limit",
+             () -> hammer(new SlidingWindowRateLimiter(config(100, 60_000))));
+    }
+
+    static RateLimitConfig config(long max, long windowMillis) {
+        return RateLimitConfig.of(max, Duration.ofMillis(windowMillis));
+    }
+
+    static void hammer(RateLimiter limiter) throws InterruptedException {
+        AtomicInteger allowed = new AtomicInteger();
+        ExecutorService pool = Executors.newFixedThreadPool(16);
+        for (int i = 0; i < 2_000; i++) {
+            pool.submit(() -> { if (limiter.isAllowed("shared")) allowed.incrementAndGet(); });
         }
-        assert !limiter.isAllowed("T1") : "6th request should be denied";
-    }
-
-    // @Test
-    void fixedWindow_differentKeysAreIndependent() {
-        RateLimiter limiter = new FixedWindowRateLimiter(
-            RateLimitConfig.of(2, Duration.ofMinutes(1)));
-
-        assert limiter.isAllowed("T1");
-        assert limiter.isAllowed("T1");
-        assert !limiter.isAllowed("T1");  // T1 exhausted
-
-        assert limiter.isAllowed("T2");   // T2 unaffected
-    }
-
-    // @Test
-    void fixedWindow_resetAfterWindow() throws InterruptedException {
-        RateLimiter limiter = new FixedWindowRateLimiter(
-            RateLimitConfig.of(1, Duration.ofMillis(100)));  // tiny window for testing
-
-        assert limiter.isAllowed("T1");
-        assert !limiter.isAllowed("T1");  // exhausted
-
-        Thread.sleep(110);  // window expires
-
-        assert limiter.isAllowed("T1");   // new window, counter reset
-    }
-
-    // ── Sliding Window Tests ─────────────────────────────────────────────────
-
-    // @Test
-    void slidingWindow_noBoundaryBurst() throws InterruptedException {
-        // Fixed window allows 2× burst at window edges; sliding window does not.
-        RateLimiter limiter = new SlidingWindowRateLimiter(
-            RateLimitConfig.of(3, Duration.ofMillis(200)));
-
-        assert limiter.isAllowed("T1");
-        assert limiter.isAllowed("T1");
-        assert limiter.isAllowed("T1");
-        assert !limiter.isAllowed("T1");  // quota full
-
-        Thread.sleep(100);  // half-window passes — only some old entries expire
-        // Key difference vs fixed window: not all quota is restored yet
-    }
-
-    // @Test
-    void slidingWindow_remainingQuotaIsAccurate() {
-        RateLimiter limiter = new SlidingWindowRateLimiter(
-            RateLimitConfig.of(5, Duration.ofMinutes(1)));
-
-        assert limiter.remainingQuota("T1") == 5;
-        limiter.isAllowed("T1");
-        assert limiter.remainingQuota("T1") == 4;
-    }
-
-    // ── Thread Safety Test ───────────────────────────────────────────────────
-
-    // @Test
-    void concurrentRequests_doNotExceedLimit() throws InterruptedException {
-        int limit = 10;
-        RateLimiter limiter = new FixedWindowRateLimiter(
-            RateLimitConfig.of(limit, Duration.ofMinutes(1)));
-
-        java.util.concurrent.atomic.AtomicInteger allowed = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(20);
-
-        for (int i = 0; i < 50; i++) {
-            pool.submit(() -> {
-                if (limiter.isAllowed("shared-key")) allowed.incrementAndGet();
-            });
-        }
-
         pool.shutdown();
-        pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
-
-        assert allowed.get() == limit : "Exactly " + limit + " should be allowed, got " + allowed.get();
+        check(pool.awaitTermination(10, TimeUnit.SECONDS), "pool did not finish");
+        equal(100, allowed.get());
     }
 }

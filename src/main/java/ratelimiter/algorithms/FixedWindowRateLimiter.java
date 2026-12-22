@@ -4,6 +4,7 @@ import ratelimiter.core.RateLimitConfig;
 import ratelimiter.core.RateLimiter;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -24,19 +25,26 @@ import java.util.concurrent.atomic.AtomicLong;
 public class FixedWindowRateLimiter implements RateLimiter {
 
     private final RateLimitConfig config;
+    private final LongSupplier clock;
 
     // key → current window state
     private final ConcurrentHashMap<String, WindowState> windows = new ConcurrentHashMap<>();
 
     public FixedWindowRateLimiter(RateLimitConfig config) {
+        this(config, MonotonicClock.millis());
+    }
+
+    /** @param clock millisecond time source; tests pass a manual clock */
+    public FixedWindowRateLimiter(RateLimitConfig config, LongSupplier clock) {
         this.config = config;
+        this.clock = clock;
     }
 
     @Override
     public boolean isAllowed(String key) {
-        WindowState state = windows.computeIfAbsent(key, k -> new WindowState());
+        WindowState state = windows.computeIfAbsent(key, k -> new WindowState(clock.getAsLong()));
         synchronized (state) {
-            long now = System.currentTimeMillis();
+            long now = clock.getAsLong();
             state.evictIfExpired(now, config.getWindowMillis());
             if (state.count < config.getMaxRequests()) {
                 state.count++;
@@ -51,7 +59,7 @@ public class FixedWindowRateLimiter implements RateLimiter {
         WindowState state = windows.get(key);
         if (state == null) return config.getMaxRequests();
         synchronized (state) {
-            long now = System.currentTimeMillis();
+            long now = clock.getAsLong();
             state.evictIfExpired(now, config.getWindowMillis());
             return Math.max(0, config.getMaxRequests() - state.count);
         }
@@ -63,8 +71,10 @@ public class FixedWindowRateLimiter implements RateLimiter {
     // ── Inner state ──────────────────────────────────────────────────────────
 
     private static final class WindowState {
-        long windowStart = System.currentTimeMillis();
-        long count       = 0;
+        long windowStart;
+        long count;
+
+        WindowState(long now) { windowStart = now; }
 
         void evictIfExpired(long now, long windowMillis) {
             if (now - windowStart >= windowMillis) {
