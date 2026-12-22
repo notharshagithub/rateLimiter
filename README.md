@@ -102,3 +102,7 @@ src/test/java/  tests and test runner
 - JMH benchmarks
 - Scheduled eviction of idle keys
 - Maven or Gradle packaging with JUnit
+
+## License
+
+[MIT](LICENSE)
