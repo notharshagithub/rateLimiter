@@ -29,6 +29,7 @@ public final class TestRunner {
 
     public static void main(String[] args) {
         RateLimiterTests.run();
+        HttpServerTests.run();
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
