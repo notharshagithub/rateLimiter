@@ -1,6 +1,7 @@
 package ratelimiter.factory;
 
 import ratelimiter.algorithms.FixedWindowRateLimiter;
+import ratelimiter.algorithms.LeakyBucketRateLimiter;
 import ratelimiter.algorithms.SlidingWindowCounterRateLimiter;
 import ratelimiter.algorithms.SlidingWindowRateLimiter;
 import ratelimiter.algorithms.TokenBucketRateLimiter;
@@ -21,8 +22,7 @@ public final class RateLimiterFactory {
         SLIDING_WINDOW,
         SLIDING_WINDOW_COUNTER,
         TOKEN_BUCKET,
-        LEAKY_BUCKET,     // future
-        SLIDING_LOG       // future
+        LEAKY_BUCKET
     }
 
     private RateLimiterFactory() {}   // static factory, not instantiable
@@ -31,11 +31,9 @@ public final class RateLimiterFactory {
         switch (algorithm) {
             case FIXED_WINDOW:   return new FixedWindowRateLimiter(config);
             case SLIDING_WINDOW: return new SlidingWindowRateLimiter(config);
-            // Uncomment as implementations are added:
             case SLIDING_WINDOW_COUNTER: return new SlidingWindowCounterRateLimiter(config);
             case TOKEN_BUCKET:     return new TokenBucketRateLimiter(config);
-            // case LEAKY_BUCKET:   return new LeakyBucketRateLimiter(config);
-            // case SLIDING_LOG:    return new SlidingLogRateLimiter(config);
+            case LEAKY_BUCKET:     return new LeakyBucketRateLimiter(config);
             default:
                 throw new IllegalArgumentException("Algorithm not yet implemented: " + algorithm);
         }

@@ -1,6 +1,8 @@
 package ratelimiter;
 
 import ratelimiter.algorithms.FixedWindowRateLimiter;
+import ratelimiter.algorithms.LeakyBucketRateLimiter;
+import ratelimiter.factory.RateLimiterFactory;
 import ratelimiter.algorithms.SlidingWindowCounterRateLimiter;
 import ratelimiter.algorithms.SlidingWindowRateLimiter;
 import ratelimiter.algorithms.TokenBucketRateLimiter;
@@ -110,6 +112,22 @@ final class RateLimiterTests {
                     check(limiter.isAllowed("k"), "denied again at step " + step);
                 }
                 clock.advance(step % 37);
+            }
+        });
+
+        test("leaky bucket drains one slot per interval", () -> {
+            ManualClock clock = new ManualClock();
+            RateLimiter limiter = new LeakyBucketRateLimiter(config(4, 1_000), clock);
+            for (int i = 0; i < 4; i++) check(limiter.isAllowed("k"), "fill " + i);
+            equal(250L, limiter.tryAcquire("k").getRetryAfterMillis());
+            clock.advance(250);
+            check(limiter.isAllowed("k"), "one slot drained");
+            check(!limiter.isAllowed("k"), "only one");
+        });
+
+        test("factory builds every advertised algorithm", () -> {
+            for (var algorithm : RateLimiterFactory.Algorithm.values()) {
+                check(RateLimiterFactory.create(algorithm, config(3, 1_000)).isAllowed("k"), algorithm.name());
             }
         });
 
