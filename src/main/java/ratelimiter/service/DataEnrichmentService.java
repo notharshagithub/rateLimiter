@@ -17,8 +17,8 @@ public class DataEnrichmentService {
     private static final String POLICY = "openai";
 
     private final ExternalResourceGateway gateway;
-    // In production this would be a real cache (Redis, Caffeine, etc.)
-    private final java.util.Map<String, String> localCache = new java.util.HashMap<>();
+    // Shared by request threads. Unbounded: a real service would use an expiring cache.
+    private final java.util.Map<String, String> localCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     public DataEnrichmentService(ExternalResourceGateway gateway) {
         this.gateway = gateway;

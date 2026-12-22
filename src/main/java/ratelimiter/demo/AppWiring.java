@@ -25,7 +25,7 @@ public class AppWiring {
         RateLimitConfig config = RateLimitConfig.of(5, Duration.ofMinutes(1)); // 5 req/min
 
         // ── 2. Choose algorithm — swap this one line to change behavior ─────
-        Algorithm chosenAlgorithm = Algorithm.SLIDING_WINDOW;  // or FIXED_WINDOW
+        Algorithm chosenAlgorithm = Algorithm.SLIDING_WINDOW;  // or any other Algorithm
 
         RateLimiter limiter = RateLimiterFactory.create(chosenAlgorithm, config);
         System.out.println("Using algorithm: " + limiter.algorithmName());

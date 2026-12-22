@@ -148,6 +148,18 @@ final class RateLimiterTests {
             equal(1, log.evictIdle());
         });
 
+        test("cached enrichment consumes no quota", () -> {
+            var registry = new ratelimiter.registry.RateLimiterRegistry();
+            var limiter = new FixedWindowRateLimiter(config(2, 60_000), new ManualClock());
+            registry.register("openai", limiter);
+            var service = new ratelimiter.service.DataEnrichmentService(
+                    new ratelimiter.gateway.ExternalResourceGateway(registry, request -> "done " + request));
+            service.enrich("T1", "plain");
+            service.enrich("T1", "ENRICH:a");
+            service.enrich("T1", "ENRICH:a");
+            equal(1L, limiter.remainingQuota("openai:T1"));
+        });
+
         test("concurrent callers never exceed the fixed window limit",
              () -> hammer(new FixedWindowRateLimiter(config(100, 60_000))));
         test("concurrent callers never exceed the sliding window limit",
