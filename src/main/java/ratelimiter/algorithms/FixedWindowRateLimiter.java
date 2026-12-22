@@ -52,5 +52,10 @@ public final class FixedWindowRateLimiter extends KeyedRateLimiter<FixedWindowRa
         }
     }
 
+    @Override
+    boolean isIdle(Window state, long now) {
+        return now - state.start >= config.getWindowMillis();
+    }
+
     @Override public String algorithmName() { return "FixedWindowCounter"; }
 }

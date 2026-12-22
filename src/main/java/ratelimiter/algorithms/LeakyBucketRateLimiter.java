@@ -51,5 +51,10 @@ public final class LeakyBucketRateLimiter extends KeyedRateLimiter<LeakyBucketRa
         return (long) ((config.getWindowMillis() - backlog + EPSILON) / interval);
     }
 
+    @Override
+    boolean isIdle(Meter state, long now) {
+        return state.theoreticalArrival <= now;
+    }
+
     @Override public String algorithmName() { return "LeakyBucket(GCRA)"; }
 }

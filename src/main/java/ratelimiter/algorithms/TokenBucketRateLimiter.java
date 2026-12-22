@@ -57,5 +57,11 @@ public final class TokenBucketRateLimiter extends KeyedRateLimiter<TokenBucketRa
         bucket.refilledAt = now;
     }
 
+    @Override
+    boolean isIdle(Bucket state, long now) {
+        refill(state, now);
+        return state.tokens >= config.getMaxRequests();
+    }
+
     @Override public String algorithmName() { return "TokenBucket"; }
 }

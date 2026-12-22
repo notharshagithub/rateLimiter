@@ -131,6 +131,23 @@ final class RateLimiterTests {
             }
         });
 
+        test("idle keys are evicted and active keys kept", () -> {
+            ManualClock clock = new ManualClock();
+            for (var limiter : new ratelimiter.algorithms.TokenBucketRateLimiter[] {
+                    new TokenBucketRateLimiter(config(2, 1_000), clock)}) {
+                limiter.isAllowed("old");
+                clock.advance(5_000);
+                limiter.isAllowed("new");
+                equal(1, limiter.evictIdle());
+                equal(1, limiter.trackedKeys());
+            }
+            var log = new SlidingWindowRateLimiter(config(1, 100), clock);
+            log.isAllowed("k");
+            equal(0, log.evictIdle());
+            clock.advance(100);
+            equal(1, log.evictIdle());
+        });
+
         test("concurrent callers never exceed the fixed window limit",
              () -> hammer(new FixedWindowRateLimiter(config(100, 60_000))));
         test("concurrent callers never exceed the sliding window limit",

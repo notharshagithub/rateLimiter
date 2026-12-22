@@ -45,5 +45,11 @@ public final class SlidingWindowRateLimiter extends KeyedRateLimiter<ArrayDeque<
         }
     }
 
+    @Override
+    boolean isIdle(ArrayDeque<Long> state, long now) {
+        expire(state, now);
+        return state.isEmpty();
+    }
+
     @Override public String algorithmName() { return "SlidingWindowLog"; }
 }

@@ -46,6 +46,29 @@ abstract class KeyedRateLimiter<S> implements RateLimiter {
         return remaining[0];
     }
 
+    /**
+     * Drops keys whose state is indistinguishable from a brand new one, so memory
+     * does not grow with every key ever seen. Safe to call while serving traffic.
+     *
+     * @return number of keys removed
+     */
+    public final int evictIdle() {
+        int removed = 0;
+        for (String key : states.keySet()) {
+            boolean[] idle = new boolean[1];
+            states.computeIfPresent(key, (k, state) -> {
+                idle[0] = isIdle(state, clock.getAsLong());
+                return idle[0] ? null : state;
+            });
+            if (idle[0]) removed++;
+        }
+        return removed;
+    }
+
+    public final int trackedKeys() { return states.size(); }
+
+    abstract boolean isIdle(S state, long now);
+
     abstract S newState(long now);
 
     /** Decides one request and updates {@code state}. */

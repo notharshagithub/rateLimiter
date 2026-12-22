@@ -78,5 +78,11 @@ public final class SlidingWindowCounterRateLimiter
         return window - elapsed + (long) Math.ceil(window * Math.max(0, fraction));
     }
 
+    @Override
+    boolean isIdle(Counters state, long now) {
+        estimate(state, now);
+        return state.current == 0 && state.previous == 0;
+    }
+
     @Override public String algorithmName() { return "SlidingWindowCounter"; }
 }
