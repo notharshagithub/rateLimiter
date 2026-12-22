@@ -2,6 +2,7 @@ package ratelimiter;
 
 import ratelimiter.algorithms.FixedWindowRateLimiter;
 import ratelimiter.algorithms.SlidingWindowRateLimiter;
+import ratelimiter.algorithms.TokenBucketRateLimiter;
 import ratelimiter.core.RateLimitConfig;
 import ratelimiter.core.RateLimiter;
 
@@ -74,6 +75,20 @@ final class RateLimiterTests {
             }
         });
 
+        test("token bucket allows a burst then refills steadily", () -> {
+            ManualClock clock = new ManualClock();
+            RateLimiter limiter = new TokenBucketRateLimiter(config(10, 1_000), clock);
+            for (int i = 0; i < 10; i++) check(limiter.isAllowed("k"), "burst " + i);
+            equal(100L, limiter.tryAcquire("k").getRetryAfterMillis());
+            clock.advance(100);
+            check(limiter.isAllowed("k"), "one token refilled");
+            check(!limiter.isAllowed("k"), "only one");
+            clock.advance(60_000);
+            equal(10L, limiter.remainingQuota("k"));
+        });
+
+        test("concurrent callers never exceed the token bucket capacity",
+             () -> hammer(new TokenBucketRateLimiter(config(100, 60_000), new ManualClock())));
         test("concurrent callers never exceed the fixed window limit",
              () -> hammer(new FixedWindowRateLimiter(config(100, 60_000))));
         test("concurrent callers never exceed the sliding window limit",

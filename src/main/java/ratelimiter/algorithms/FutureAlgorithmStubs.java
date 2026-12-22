@@ -9,24 +9,6 @@ import ratelimiter.core.RateLimiter;
  * No existing code needs to change (Open/Closed Principle).
  */
 
-// ── Token Bucket ─────────────────────────────────────────────────────────────
-class TokenBucketRateLimiter implements RateLimiter {
-    /*
-     * Idea: bucket holds up to `maxRequests` tokens.
-     * Tokens refill at a constant rate (maxRequests / windowMillis per ms).
-     * Each call consumes one token. Allowed if tokens >= 1.
-     *
-     * PRO:  Handles bursts gracefully — a quiet period accumulates tokens.
-     * CON:  Slightly more complex state (double for token count + last-refill time).
-     */
-    private final RateLimitConfig config;
-    TokenBucketRateLimiter(RateLimitConfig config) { this.config = config; }
-
-    @Override public ratelimiter.core.RateLimitResult tryAcquire(String key) { throw new UnsupportedOperationException("TODO"); }
-    @Override public long    remainingQuota(String key){ throw new UnsupportedOperationException("TODO"); }
-    @Override public String  algorithmName()           { return "TokenBucket"; }
-}
-
 // ── Leaky Bucket ─────────────────────────────────────────────────────────────
 class LeakyBucketRateLimiter implements RateLimiter {
     /*
