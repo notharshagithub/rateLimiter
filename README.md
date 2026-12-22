@@ -1,11 +1,13 @@
 # Rate Limiter
 
-![CI](https://github.com/notharshagithub/rateLimiter/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/notharshagithub/rateLimiter/actions/workflows/ci.yml/badge.svg) ![Java](https://img.shields.io/badge/Java-17+-ED8B00) ![dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 
 A thread-safe rate limiting library in plain Java (no dependencies) with five
 interchangeable algorithms and a small HTTP server that returns `429` with
 `Retry-After`. It was designed around one requirement: **only calls to a paid
 external resource consume quota**, not every incoming request.
+
+**Contents:** [Request path](#request-path) · [Algorithms](#algorithms) · [Design decisions](#design-decisions) · [Run it](#run-it) · [Benchmark](#benchmark) · [Project layout](#project-layout) · [Limitations](#limitations) · [Next steps](#next-steps)
 
 ## Request path
 
@@ -75,6 +77,18 @@ on an Intel i7-10610U with JDK 21:
 This is a single in-process run with a warm-up pass, not a JMH benchmark, and most
 calls are denials at this limit. Treat it as a relative comparison.
 
+## Project layout
+
+```text
+src/main/java/ratelimiter/
+  core/        interface, config, result
+  algorithms/  the five limiters
+  factory/ registry/ gateway/ service/   how an application uses them
+  http/        example server returning 429
+  bench/ demo/ benchmark and walkthrough
+src/test/java/  tests and test runner
+```
+
 ## Limitations
 
 - State lives in one JVM. Limits are not shared between instances; that needs a
@@ -82,3 +96,9 @@ calls are denials at this limit. Treat it as a relative comparison.
 - State is lost on restart.
 - The HTTP server is an example, without TLS or authentication of the API key.
 
+## Next steps
+
+- Shared limits across instances with Redis and an atomic script
+- JMH benchmarks
+- Scheduled eviction of idle keys
+- Maven or Gradle packaging with JUnit
