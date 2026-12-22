@@ -22,7 +22,7 @@ class TokenBucketRateLimiter implements RateLimiter {
     private final RateLimitConfig config;
     TokenBucketRateLimiter(RateLimitConfig config) { this.config = config; }
 
-    @Override public boolean isAllowed(String key)     { throw new UnsupportedOperationException("TODO"); }
+    @Override public ratelimiter.core.RateLimitResult tryAcquire(String key) { throw new UnsupportedOperationException("TODO"); }
     @Override public long    remainingQuota(String key){ throw new UnsupportedOperationException("TODO"); }
     @Override public String  algorithmName()           { return "TokenBucket"; }
 }
@@ -41,7 +41,7 @@ class LeakyBucketRateLimiter implements RateLimiter {
     private final RateLimitConfig config;
     LeakyBucketRateLimiter(RateLimitConfig config) { this.config = config; }
 
-    @Override public boolean isAllowed(String key)     { throw new UnsupportedOperationException("TODO"); }
+    @Override public ratelimiter.core.RateLimitResult tryAcquire(String key) { throw new UnsupportedOperationException("TODO"); }
     @Override public long    remainingQuota(String key){ throw new UnsupportedOperationException("TODO"); }
     @Override public String  algorithmName()           { return "LeakyBucket"; }
 }
@@ -59,7 +59,7 @@ class SlidingLogRateLimiter implements RateLimiter {
     private final RateLimitConfig config;
     SlidingLogRateLimiter(RateLimitConfig config) { this.config = config; }
 
-    @Override public boolean isAllowed(String key)     { throw new UnsupportedOperationException("TODO"); }
+    @Override public ratelimiter.core.RateLimitResult tryAcquire(String key) { throw new UnsupportedOperationException("TODO"); }
     @Override public long    remainingQuota(String key){ throw new UnsupportedOperationException("TODO"); }
     @Override public String  algorithmName()           { return "SlidingLog"; }
 }

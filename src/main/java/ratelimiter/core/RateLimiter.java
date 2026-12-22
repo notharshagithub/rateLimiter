@@ -10,12 +10,18 @@ package ratelimiter.core;
 public interface RateLimiter {
 
     /**
-     * Checks whether the caller identified by `key` is within quota.
+     * Atomically decides whether one request for {@code key} may proceed and
+     * consumes quota if so.
      *
-     * @param key   the rate limiting key (tenant ID, API key, customer ID, etc.)
-     * @return true if the call is allowed; false if quota is exhausted
+     * @param key tenant ID, API key, customer ID, etc.
+     * @return decision with remaining quota, or how long to wait before retrying
      */
-    boolean isAllowed(String key);
+    RateLimitResult tryAcquire(String key);
+
+    /** Convenience for callers that only need the decision. */
+    default boolean isAllowed(String key) {
+        return tryAcquire(key).isAllowed();
+    }
 
     /**
      * Returns remaining quota for the key in the current window.

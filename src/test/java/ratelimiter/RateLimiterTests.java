@@ -61,6 +61,19 @@ final class RateLimiterTests {
             equal(4L, limiter.remainingQuota("T1"));
         });
 
+        test("denial says how long to wait", () -> {
+            ManualClock clock = new ManualClock();
+            for (RateLimiter limiter : new RateLimiter[] {
+                    new FixedWindowRateLimiter(config(1, 1_000), clock),
+                    new SlidingWindowRateLimiter(config(1, 1_000), clock)}) {
+                equal(0L, limiter.tryAcquire("k").getRemainingQuota());
+                clock.advance(400);
+                equal(600L, limiter.tryAcquire("k").getRetryAfterMillis());
+                clock.advance(600);
+                check(limiter.isAllowed("k"), limiter.algorithmName() + " after retryAfter");
+            }
+        });
+
         test("concurrent callers never exceed the fixed window limit",
              () -> hammer(new FixedWindowRateLimiter(config(100, 60_000))));
         test("concurrent callers never exceed the sliding window limit",

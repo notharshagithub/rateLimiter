@@ -45,14 +45,7 @@ public class RateLimiterRegistry {
         }
 
         // Composite key = policyName + subKey so two tenants don't share buckets
-        String compositeKey = policyName + ":" + subKey;
-
-        boolean allowed = limiter.isAllowed(compositeKey);
-        long remaining  = limiter.remainingQuota(compositeKey);
-
-        return allowed
-            ? RateLimitResult.allowed(remaining)
-            : RateLimitResult.denied(0, "Quota exceeded for [" + policyName + "] key=" + subKey);
+        return limiter.tryAcquire(policyName + ":" + subKey);
     }
 
     public boolean isRegistered(String policyName) {
